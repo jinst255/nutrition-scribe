@@ -9,8 +9,10 @@ UI rules for every new or changed screen (phone and watch): [docs/UI_GUIDELINES.
 ## Commands
 
 ```bash
-# JVM tests (seconds; no device). Expect shared 390 (10 skipped), app 180.
-./gradlew -Dorg.gradle.jvmargs=-Xmx2g :shared:testDebugUnitTest :app:testDebugUnitTest
+# JVM tests (seconds; no device). Expect shared 401 (10 skipped), app 189 in each flavour.
+./gradlew -Dorg.gradle.jvmargs=-Xmx2g :shared:testDebugUnitTest :app:testGithubDebugUnitTest :app:testPlayDebugUnitTest
+# The subscription server (backend/, Convex): Node 22 lives in ~/tools/node-v22.23.5-linux-x64/bin
+(cd backend && PATH=~/tools/node-v22.23.5-linux-x64/bin:$PATH npm test)
 # The label-pack test runs only when given an unzipped pack:
 #   gunzip -c app/src/main/assets-pack/labels.db.gz > /tmp/labels.db
 #   ./gradlew -DlabelPack=/tmp/labels.db :shared:testDebugUnitTest --tests '*MicronutrientSourcesTest*'
@@ -24,11 +26,13 @@ OPENAI_API_KEY=$(cat ~/.config/nutrition-scribe/openai-key) ./gradlew -Dorg.grad
 python3 tools/bench_pairs.py --prompts P.jsonl --truth T.jsonl --run R.jsonl --out pairs.jsonl  # graders correct this
 python3 tools/bench_score.py --prompts P.jsonl --truth T.jsonl --judged judged.jsonl --run name=R.jsonl --out scores.json
 
-# Release APKs, signed when keystore.properties exists (unsigned otherwise)
-./gradlew -Dorg.gradle.jvmargs=-Xmx2g :app:assembleRelease :wear:assembleRelease
+# Release builds, signed when keystore.properties exists (unsigned otherwise).
+# github flavour = the releases/ APK (self-updating); play flavour = the Play upload (AAB).
+./gradlew -Dorg.gradle.jvmargs=-Xmx2g :app:assembleGithubRelease :wear:assembleRelease
+./gradlew -Dorg.gradle.jvmargs=-Xmx2g :app:bundlePlayRelease :wear:bundleRelease
 
 # Instrumented tests: emulator only (they uninstall the app, wiping its data)
-./gradlew :app:connectedDebugAndroidTest
+./gradlew :app:connectedGithubDebugAndroidTest
 
 # After a batch of builds
 ./gradlew --stop
@@ -58,7 +62,8 @@ shell's own command line and the shell kills itself (exit 144).
     a manual check to `docs/`.
   - Never delete, skip or loosen an existing test to make a fix pass.
 - **The repo is public.** Nothing personal or secret goes in files, test fixtures or commit messages.
-  - No names, emails, device serials, body stats, food logs or keys.
+  - No names, emails, device serials, body stats, food logs or keys. One exception, the
+    owner's choice (11-21): their name on the copyright line of `LICENSE`.
   - No claude.ai session or artifact links.
 - **RAM** (relaxed 2026-09-30 for this 31 GB desktop; the old laptop had 14 GB):
   - Building while one emulator runs is fine.
@@ -122,6 +127,35 @@ shell's own command line and the shell kills itself (exit 144).
   (`AppUpdates.compare`: 1.10 > 1.9). So keep releasing as `releases/NutritionScribe-<version>.apk`,
   and never release a lower-numbered version after a higher one. Debug builds never look by
   themselves (they couldn't install a release-signed APK anyway).
+- **License** (11-21): PolyForm Strict 1.0.0, copied word for word into `LICENSE`, plus a
+  separate Additional Permission for personal changes. Never edit the PolyForm text itself;
+  change the preamble or the added permission. Commits before 11-21 stay MIT.
+- **Flavours** (11-21): `github` (releases/ APK, self-updating, sells nothing) and `play` (Play
+  upload: no `AppUpdater`, no REQUEST_INSTALL_PACKAGES, sells the subscription). Flavour code
+  lives in `app/src/github` and `app/src/play` with the same class names (`AppUpdater`,
+  `BillingProvider`); `PlayBuildTest` keeps the updater out of the Play build. Never put
+  PackageInstaller, APK downloads or MANAGE_UNKNOWN_APP_SOURCES in `src/main`.
+- **Own key or subscription** (`PaidPlan`, `data/billing/`, 11-21). A subscriber sees no AI
+  models, no spending, no prices, and every job uses `AiModels.default` (`AiModels.forPlan`).
+  Any new place that shows a model choice or a cost must check `seesCharges` / `choosesModels`.
+  While subscribed, `getApiKey(OPENAI)` returns the subscriber token and `AiRoute` sends only
+  requests carrying that token to the server (`ProxyRoute`), so someone's own key never
+  reaches our server. Every new OpenAI transport must go through `AiRoute.url`.
+  The token is the RevenueCat app user id, kept in the encrypted prefs through a reset.
+  "Preview the subscription" (test builds) changes only what's shown; in a debug build with
+  `-Pnutritionscribe.debugProxyUrl=http://127.0.0.1:3211` it also routes to a local server.
+- **Subscription server** (`backend/`, Convex, Node 22): see `backend/README.md`. Its model
+  allowlist and token caps (`rules.ts`) must match what the app sends: change a model, a
+  `max_*_tokens` or a tool in `OpenAiItemLookup`/`AskClient` and update `rules.ts` too, or
+  subscribers' calls get refused. RevenueCat is pinned to 10.x (11.x needs Kotlin 2.2).
+- **Play rules the build must keep:** phone targetSdk ≥ 36, watch ≥ 35 (`PlayTargetSdkTest`);
+  64-bit native libraries 16 KB-aligned (`SixteenKbPagesTest`; CameraX ≥ 1.4). Phone and
+  watch versionCodes must never repeat each other. Listing, graphics, privacy policy and
+  Data safety answers live in `docs/play/`; the launch checklist is `PLAY_STORE.md`.
+- **Android 16 / Wear OS 6 emulators:** `Medium_Phone_API_36.1` needs
+  `ANDROID_SDK_ROOT=~/Android/Sdk` (its image is in Android Studio's SDK); `Wear36` is in
+  `~/android-tools/android-sdk`. Neither image has sqlite3: seed with `tools/demo_seed.py` by
+  pulling the database, editing it here and pushing it back.
 - **R8:** it is off on purpose. Room, Moshi and serialization keep rules are untested.
 
 ## Files that live outside the repo

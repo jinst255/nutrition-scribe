@@ -41,7 +41,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.nutritionscribe.app.data.update.AppUpdater.Status
+import com.nutritionscribe.app.data.update.UpdateStatus as Status
 import com.nutritionscribe.app.di.ServiceLocator
 import com.nutritionscribe.shared.update.AppUpdates
 

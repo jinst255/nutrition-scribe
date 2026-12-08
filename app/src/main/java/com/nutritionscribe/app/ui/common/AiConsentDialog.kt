@@ -31,8 +31,15 @@ fun AiConsentDialog(kind: AiBackendKind, onAnswer: (Boolean) -> Unit) {
         title = { Text("Send food descriptions to ${p.name}?") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("With offline mode off, the app uses ${p.name}'s AI through the API key on this phone. ${p.name} would get:", style = MaterialTheme.typography.bodyMedium)
+                val viaServer = kind == AiBackendKind.OPENAI &&
+                    runCatching { com.nutritionscribe.app.di.ServiceLocator.subscription.routing.value }.getOrDefault(false)
+                Text(
+                    if (viaServer) "With offline mode off, the app uses ${p.name}'s AI through your subscription. ${p.name} would get:"
+                    else "With offline mode off, the app uses ${p.name}'s AI through the API key on this phone. ${p.name} would get:",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
                 p.sends.forEach { Row { Text("•  "); Text(it, style = MaterialTheme.typography.bodyMedium) } }
+                if (viaServer) Text(AiConsent.VIA_SERVER, style = MaterialTheme.typography.bodyMedium)
                 Text("What ${p.name} says it does with it", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(p.training, style = MaterialTheme.typography.bodyMedium)
                 Text(p.retention, style = MaterialTheme.typography.bodyMedium)

@@ -63,6 +63,9 @@ object ServiceLocator {
         private set
     lateinit var logPipeline: com.nutritionscribe.app.data.resolve.LogPipeline
         private set
+    /** The AI subscription: sold in the Play build, routes a subscriber's calls through our server. */
+    lateinit var subscription: com.nutritionscribe.app.data.billing.Subscription
+        private set
     lateinit var debugEvents: com.nutritionscribe.app.ui.debuglog.DebugEvents
         private set
     lateinit var usageMeter: com.nutritionscribe.app.data.usage.UsageMeter
@@ -72,7 +75,14 @@ object ServiceLocator {
 
     /** The older OkHttp backends, metered like everything else. */
     private val meteredClient by lazy {
-        okhttp3.OkHttpClient.Builder().addInterceptor(usageMeter.interceptor()).build()
+        okhttp3.OkHttpClient.Builder()
+            // A subscriber's calls go to our server (AiRoute); metered after, under the real URL.
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val to = com.nutritionscribe.app.data.billing.AiRoute.url(req.url.toString(), req.header("Authorization"))
+                chain.proceed(if (to == req.url.toString()) req else req.newBuilder().url(to).build())
+            }
+            .addInterceptor(usageMeter.interceptor()).build()
     }
 
     /**
@@ -91,6 +101,8 @@ object ServiceLocator {
     private val webSearchCache = MutableStateFlow(true)
     private val modelAskCache = MutableStateFlow<String?>(null)
     private val modelSpeechCache = MutableStateFlow<String?>(null)
+    /** Own key or subscription: a subscriber's calls use the default models. */
+    private val paidPlanCache = MutableStateFlow(com.nutritionscribe.shared.billing.PaidPlan.OWN_KEY)
 
     /** The body the user described, or null; for code that can't collect a flow. */
     fun profileNow(): com.nutritionscribe.shared.model.Profile? = profileCache.value
@@ -129,6 +141,14 @@ object ServiceLocator {
         labelPack = com.nutritionscribe.app.data.resolve.LabelPack(appContext)
         storePacks = com.nutritionscribe.app.data.resolve.StorePacks(appContext)
         appUpdater = com.nutritionscribe.app.data.update.AppUpdater(appContext, debugEvents)
+        subscription = com.nutritionscribe.app.data.billing.Subscription(
+            appContext, settingsRepository, debugEvents,
+            com.nutritionscribe.app.data.billing.BillingProvider.create(),
+            serverUrl = com.nutritionscribe.app.BuildConfig.AI_PROXY_URL,
+            revenuecatKey = com.nutritionscribe.app.BuildConfig.REVENUECAT_KEY,
+            debuggable = (appContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0,
+            scope = backgroundScope,
+        )
         labelPack.storeFiles = { storePacks.attachments() }
         storePacks.onChanged = {
             labelPack.reattach()
@@ -202,7 +222,10 @@ object ServiceLocator {
             }
         }
         backgroundScope.launch {
-            settingsRepository.backend.collect { backendCache.value = it }
+            // A subscriber's AI is OpenAI through our server, whatever provider was picked before.
+            kotlinx.coroutines.flow.combine(settingsRepository.backend, subscription.routing) { b, routed ->
+                if (routed) AiBackendKind.OPENAI else b
+            }.collect { backendCache.value = it }
         }
         backgroundScope.launch {
             settingsRepository.lookupSource.collect { lookupSourceCache.value = it }
@@ -231,6 +254,7 @@ object ServiceLocator {
         backgroundScope.launch { settingsRepository.webSearch.collect { webSearchCache.value = it } }
         backgroundScope.launch { settingsRepository.modelAsk.collect { modelAskCache.value = it } }
         backgroundScope.launch { settingsRepository.modelSpeech.collect { modelSpeechCache.value = it } }
+        backgroundScope.launch { subscription.plan.collect { paidPlanCache.value = it ?: com.nutritionscribe.shared.billing.PaidPlan.OWN_KEY } }
         backgroundScope.launch {
             settingsRepository.ensureInstalledAt(System.currentTimeMillis())
             settingsRepository.testerName.collect { debugEvents.testerName = it.ifBlank { null } }
@@ -257,11 +281,11 @@ object ServiceLocator {
         val key = settingsRepository.getApiKey(kind)?.takeIf { it.isNotBlank() } ?: return null
         return when (kind) {
             AiBackendKind.OPENAI -> com.nutritionscribe.shared.resolve.OpenAiItemLookup(
-                key, model = AiModels.pick(AiJob.LOOKUP, kind, modelLookupCache.value), transport = usageMeter.transport(),
+                key, model = AiModels.forPlan(paidPlanCache.value, AiJob.LOOKUP, kind, modelLookupCache.value), transport = usageMeter.transport(),
                 // Searched only when the model flags an item it doesn't know, and costed as a web search.
                 webSearch = webSearchCache.value, webTransport = usageMeter.transport(com.nutritionscribe.app.data.usage.UsageKind.WEB_SEARCH))
             AiBackendKind.ANTHROPIC -> com.nutritionscribe.shared.resolve.AnthropicItemLookup(
-                key, model = AiModels.pick(AiJob.LOOKUP, kind, modelLookupCache.value), transport = usageMeter.transport())
+                key, model = AiModels.forPlan(paidPlanCache.value, AiJob.LOOKUP, kind, modelLookupCache.value), transport = usageMeter.transport())
         }
     }
 
@@ -277,7 +301,7 @@ object ServiceLocator {
         return com.nutritionscribe.shared.resolve.AskClient(
             key,
             if (kind == AiBackendKind.OPENAI) com.nutritionscribe.shared.resolve.AskClient.Provider.OPENAI else com.nutritionscribe.shared.resolve.AskClient.Provider.ANTHROPIC,
-            AiModels.pick(AiJob.ASK, kind, modelAskCache.value),
+            AiModels.forPlan(paidPlanCache.value, AiJob.ASK, kind, modelAskCache.value),
             usageMeter.transport(com.nutritionscribe.app.data.usage.UsageKind.ASK),
             stream = usageMeter.streamTransport(com.nutritionscribe.app.data.usage.UsageKind.ASK),
             webSearch = webSearchCache.value,
@@ -317,7 +341,7 @@ object ServiceLocator {
                 openAiAllowed = aiAllowed(AiBackendKind.OPENAI), hasOpenAiKey = !key.isNullOrBlank(),
             ) != com.nutritionscribe.app.data.speech.SpeechEngine.Engine.OPENAI) return null
         key ?: return null
-        return com.nutritionscribe.app.data.speech.OpenAiTranscriber(key, usageMeter, AiModels.pick(AiJob.SPEECH, AiBackendKind.OPENAI, modelSpeechCache.value))
+        return com.nutritionscribe.app.data.speech.OpenAiTranscriber(key, usageMeter, AiModels.forPlan(paidPlanCache.value, AiJob.SPEECH, AiBackendKind.OPENAI, modelSpeechCache.value))
     }
 
     /** Who and what, at the top of a debug log: enough to reproduce a problem. */

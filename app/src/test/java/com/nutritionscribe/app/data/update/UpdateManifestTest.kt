@@ -13,7 +13,8 @@ import java.io.File
  * through the app's own PendingIntent.
  */
 class UpdateManifestTest {
-    private val manifest = File("src/main/AndroidManifest.xml").readText()
+    // Since 11-21 these live in the GitHub build's own manifest; the Play build has neither (PlayBuildTest).
+    private val manifest = File("src/github/AndroidManifest.xml").readText()
 
     @Test
     fun theAppMayAskToInstallItsUpdates() {

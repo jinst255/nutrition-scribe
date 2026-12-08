@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -215,12 +216,32 @@ internal fun ReadyToGo(
         onStart(false)
     }
 
+    // The Play build sells the AI too (11-21): subscribe here instead of pasting a key.
+    val subscription = ServiceLocator.subscription
+    val routed by subscription.routing.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val testBuild = remember { com.nutritionscribe.app.ui.feedback.isTestVersion(context) }
+    var showSubscription by remember { mutableStateOf(false) }
+    if (showSubscription && !routed) {
+        androidx.activity.compose.BackHandler { showSubscription = false }
+        // No top bar during setup, so keep it below the status bar.
+        androidx.compose.foundation.layout.Box(Modifier.statusBarsPadding().padding(top = 16.dp)) {
+            com.nutritionscribe.app.ui.billing.SubscriptionScreen(onUseOwnKey = { showSubscription = false })
+        }
+        return
+    }
+
     val result = (state as? KeyState.Done)?.result
     // Review G7: "Ready to go" didn't say this page is where the key goes.
-    SetupPage(Icons.Outlined.Key, if (keptKey) "Your AI key" else "Add an AI key",
-        "Say or type what you ate. The first time you log a food you check it once; after that it logs without asking.",
+    SetupPage(Icons.Outlined.Key,
+        when { routed -> "AI help is on"; keptKey -> "Your AI key"; else -> "Add an AI key" },
+        when {
+            routed -> "Your subscription covers the AI. Say or type what you ate; the first time you log a food you check it once."
+            subscription.offered -> "Paste your own OpenAI key, or subscribe and the AI comes with it. Say or type what you ate; the first time you log a food you check it once."
+            else -> "Say or type what you ate. The first time you log a food you check it once; after that it logs without asking."
+        },
         buttons = {
-            if (keptKey) {
+            if (keptKey || routed) {
                 Button(onClick = {
                     scope.launch { settings.setManualMode(false); settings.setLookupSource(LookupSource.AI) }
                     onStart(true)
@@ -241,6 +262,10 @@ internal fun ReadyToGo(
                         if (state == KeyState.Checking) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         else Text("Use this key")
                     }
+                    if (subscription.offered) FilledTonalButton(onClick = {
+                        events.event("subscription_open", "where" to "setup")
+                        showSubscription = true
+                    }, modifier = Modifier.fillMaxWidth().height(54.dp)) { Text("Subscribe instead") }
                     TextButton(onClick = { withoutKey() }, modifier = Modifier.fillMaxWidth()) { Text("I don't have a key") }
                 }
             }
@@ -278,7 +303,9 @@ internal fun ReadyToGo(
                 modifier = Modifier.fillMaxWidth(),
             )
             val (line, tone) = when (result) {
-                null -> "Got a key from me? It's in my message: press and hold it there, tap Copy, then Paste here." to 0
+                // Testers are sent a key; someone who found the app on Google Play wasn't (11-21).
+                null -> (if (testBuild) "Got a key from me? It's in my message: press and hold it there, tap Copy, then Paste here."
+                    else "An OpenAI key starts with sk-. Copy it from your OpenAI account and tap Paste.") to 0
                 KeyCheck.Result.Works -> "Key works. AI is on." to 1
                 KeyCheck.Result.Refused -> "That key didn't work. It may have a typo or been turned off. Ask for a new one, or start without it and add it later in Settings." to 2
                 KeyCheck.Result.NoCredit -> "That key is real but has no credit left. Ask whoever gave it to you to top it up, or start without it for now." to 2

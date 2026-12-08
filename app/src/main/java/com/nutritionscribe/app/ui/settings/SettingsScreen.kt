@@ -19,7 +19,9 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.Savings
+import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Watch
 import androidx.compose.material.icons.outlined.Shield
@@ -90,6 +92,7 @@ fun SettingsScreen(
     onOpenExportImport: () -> Unit,
     onOpenMyFoods: () -> Unit = {},
     onOpenSpending: () -> Unit = {},
+    onOpenSubscription: () -> Unit = {},
     onOpenAiModels: () -> Unit = {},
     onOpenFeedback: () -> Unit = {},
     onOpenMyLabels: () -> Unit = {},
@@ -114,13 +117,19 @@ fun SettingsScreen(
     val micMode by settings.micMode.collectAsState(initial = com.nutritionscribe.app.data.repository.MicMode.TAP)
     val showAdvanced by settings.showAdvanced.collectAsState(initial = false)
     val debugMode by settings.debugMode.collectAsState(initial = false)
+    // Own key or subscription (11-21): a subscriber sees no model choice and no charges. Hidden until read.
+    val paidPlan by ServiceLocator.subscription.plan.collectAsState()
+    val previewPlan by settings.paidPlan.collectAsState(initial = null)
+    val subscription = ServiceLocator.subscription
+    val subState by subscription.state.collectAsState()
+    val routed by subscription.routing.collectAsState()
 
-    var apiKeyText by remember { mutableStateOf(settings.getApiKey(backend).orEmpty()) }
+    var apiKeyText by remember { mutableStateOf(settings.storedApiKey(backend).orEmpty()) }
     // Re-read when the provider changes; hasAnyApiKey is not observable.
-    LaunchedEffect(backend) { apiKeyText = settings.getApiKey(backend).orEmpty() }
+    LaunchedEffect(backend) { apiKeyText = settings.storedApiKey(backend).orEmpty() }
     var apiKeyVisible by remember { mutableStateOf(false) }
     val manualMode by settings.manualMode.collectAsState(initial = false)
-    val hasKey = remember(apiKeyText, backend) { settings.hasAnyApiKey() }
+    val hasKey = remember(apiKeyText, backend, routed) { settings.hasAnyApiKey() }
     val offline = com.nutritionscribe.app.data.repository.OfflineMode.isOffline(lookupSource, hasKey)
     val consent by settings.aiConsent.collectAsState(initial = emptySet())
     var askConsent by remember { mutableStateOf<AiBackendKind?>(null) }
@@ -229,9 +238,17 @@ fun SettingsScreen(
         var checked by remember { mutableStateOf<String?>(null) }
         val webSearch by settings.webSearch.collectAsState(initial = true)
         SettingsCard {
+            if (subscription.offered) {
+                IconRow(Icons.Outlined.WorkspacePremium, "AI subscription",
+                    com.nutritionscribe.app.ui.billing.subscriptionLine(subState),
+                    onClick = onOpenSubscription)
+                CardDivider()
+            }
             IconRow(Icons.Outlined.CloudOff, "Run in offline mode",
                 when {
                     offline -> "On. Foods come from the built-in list and your own foods, and nothing leaves the phone. Free."
+                    // A subscriber's AI costs are ours, so no price for them (11-21).
+                    paidPlan?.seesCharges != true -> "Off. AI looks up foods it hasn't seen and turns speech into text."
                     else -> "Off. AI looks up foods it hasn't seen and turns speech into text \u00B7 about 0.1\u00A2 an entry"
                 },
                 onClick = { setOffline(!offline) },
@@ -246,7 +263,7 @@ fun SettingsScreen(
             if (!offline) {
                 CardDivider()
                 IconRow(Icons.Outlined.TravelExplore, "Search the web",
-                    if (webSearch) "On. When a restaurant or brand item isn't known, the AI looks it up online, in logging and in Ask (with an OpenAI key). A few cents more for those."
+                    if (webSearch) "On. When a restaurant or brand item isn't known, the AI looks it up online, in logging and in Ask (with an OpenAI key)." + if (paidPlan?.seesCharges == true) " A few cents more for those." else ""
                     else "Off. Unknown restaurant and brand items are the AI's best guess.",
                     onClick = { scope.launch { settings.setWebSearch(!webSearch) } },
                 ) {
@@ -256,6 +273,8 @@ fun SettingsScreen(
                     })
                 }
             }
+            // A subscriber's AI comes with the subscription: no provider or key to pick.
+            if (!routed) {
             CardDivider()
             IconRow(Icons.Outlined.Key, "Provider and API key",
                 (if (backend == AiBackendKind.OPENAI) "OpenAI" else "Anthropic") + if (hasKey) " \u00B7 key saved on this phone" else " \u00B7 no key yet",
@@ -269,7 +288,7 @@ fun SettingsScreen(
                             selected = kind == backend,
                             onClick = {
                                 scope.launch { settings.setBackend(kind) }
-                                apiKeyText = settings.getApiKey(kind).orEmpty()
+                                apiKeyText = settings.storedApiKey(kind).orEmpty()
                             },
                             label = { Text(if (kind == AiBackendKind.OPENAI) "OpenAI" else "Anthropic") },
                         )
@@ -318,6 +337,7 @@ fun SettingsScreen(
                     Hint("With an Anthropic key, AI checks foods but speech stays on the phone: better speech needs an OpenAI key.")
                 }
             }
+            }
             if (hasKey) {
                 CardDivider()
                 val agreedTo = AiBackendKind.entries.filter { com.nutritionscribe.app.data.repository.AiConsent.agreed(consent, it) }
@@ -326,7 +346,7 @@ fun SettingsScreen(
                     else "What is sent, and to whom: ${agreedTo.joinToString(" and ") { com.nutritionscribe.app.data.repository.AiConsent.provider(it).name }}",
                     onClick = { turningOn = false; askConsent = backend })
             }
-            if (hasKey || everSpent > 0) {
+            if (paidPlan?.seesCharges == true && (hasKey || everSpent > 0)) {
                 CardDivider()
                 IconRow(Icons.Outlined.Savings, "AI spending", "${com.nutritionscribe.app.ui.cost.formatUsd(monthCost)} this month", onClick = onOpenSpending)
             }
@@ -357,7 +377,8 @@ fun SettingsScreen(
                 CardDivider()
                 IconRow(Icons.Outlined.Tune, "Speech to text",
                     if (speechOnPhone) "On the phone: words show as you talk, nothing is sent, and it's free."
-                    else "OpenAI: better with brand names and numbers, but it waits until you stop (about 0.1\u00A2 a minute).",
+                    else "OpenAI: better with brand names and numbers, but it waits until you stop" +
+                        (if (paidPlan?.seesCharges == true) " (about 0.1\u00A2 a minute)." else "."),
                     onClick = {
                         events.event("setting_changed", "setting" to "speech_on_phone", "value" to !speechOnPhone)
                         scope.launch { settings.setSpeechOnPhone(!speechOnPhone) }
@@ -412,18 +433,22 @@ fun SettingsScreen(
             }
         }
 
-        // Shown with or without the advanced part: everyone updates (11-20).
-        SectionHeader("Updates")
-        SettingsCard {
-            com.nutritionscribe.app.ui.update.UpdateSettings(
-                row = { icon, title, sub, onClick, trailing -> IconRow(icon, title, sub, onClick, trailing) },
-                divider = { CardDivider() },
-            )
+        // Shown with or without the advanced part: everyone updates (11-20). Not in the
+        // Play build, which Google Play updates (11-21).
+        if (ServiceLocator.appUpdater.enabled) {
+            SectionHeader("Updates")
+            SettingsCard {
+                com.nutritionscribe.app.ui.update.UpdateSettings(
+                    row = { icon, title, sub, onClick, trailing -> IconRow(icon, title, sub, onClick, trailing) },
+                    divider = { CardDivider() },
+                )
+            }
         }
 
         Spacer(Modifier.padding(top = 4.dp))
         SettingsCard {
-            IconRow(Icons.Outlined.Tune, "Show advanced settings", "AI models, the label pack, how long data is kept, debug mode and reset.",
+            IconRow(Icons.Outlined.Tune, "Show advanced settings",
+                (if (paidPlan?.choosesModels == true) "AI models, the label pack" else "The label pack") + ", how long data is kept, debug mode and reset.",
                 onClick = { scope.launch { settings.setShowAdvanced(!showAdvanced) } },
             ) { Switch(checked = showAdvanced, onCheckedChange = { scope.launch { settings.setShowAdvanced(it) } }) }
         }
@@ -441,8 +466,10 @@ fun SettingsScreen(
         // =====================================================================
         SectionHeader("Advanced")
         SettingsCard {
-            IconRow(Icons.Outlined.Memory, "AI models", "Which model does each job, with prices", onClick = onOpenAiModels)
-            CardDivider()
+            if (paidPlan?.choosesModels == true) {
+                IconRow(Icons.Outlined.Memory, "AI models", "Which model does each job, with prices", onClick = onOpenAiModels)
+                CardDivider()
+            }
             IconRow(Icons.Outlined.Keyboard, "Enter the numbers myself", "Skip lookups and type the amounts by hand. Works with no key and no connection.",
                 onClick = { scope.launch { settings.setManualMode(!manualMode) } }) {
                 Switch(checked = manualMode, onCheckedChange = {
@@ -506,6 +533,7 @@ fun SettingsScreen(
             IconRow(Icons.Outlined.Description, "Debug log",
                 if (debugMode) "Recording. Save it to Downloads, share it, or clear it." else "Errors only. Turn on debug mode for the full record.",
                 onClick = onOpenDebugLog)
+            PaidPlanPreviewRow(previewPlan)
         }
 
         HorizontalDivider(modifier = Modifier.padding(top = 20.dp, bottom = 12.dp))
@@ -515,6 +543,28 @@ fun SettingsScreen(
         VersionLine()
         Spacer(Modifier.padding(bottom = 32.dp))
     }
+}
+
+/**
+ * Test builds only, until billing is connected (11-21): see Settings as a subscriber
+ * would, with no AI models and no charges, and the default models doing the work. The key
+ * typed in still pays for the calls; nothing is bought or charged.
+ */
+@Composable
+private fun PaidPlanPreviewRow(plan: com.nutritionscribe.shared.billing.PaidPlan?) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    if (plan == null || !remember { com.nutritionscribe.app.ui.feedback.isTestVersion(context) }) return
+    val scope = rememberCoroutineScope()
+    val on = plan == com.nutritionscribe.shared.billing.PaidPlan.SUBSCRIPTION
+    fun set(sub: Boolean) {
+        val p = if (sub) com.nutritionscribe.shared.billing.PaidPlan.SUBSCRIPTION else com.nutritionscribe.shared.billing.PaidPlan.OWN_KEY
+        ServiceLocator.debugEvents.event("setting_changed", "setting" to "paid_plan", "value" to p.key)
+        scope.launch { ServiceLocator.settingsRepository.setPaidPlan(p) }
+    }
+    CardDivider()
+    IconRow(Icons.Outlined.Payments, "Preview the subscription",
+        "Shows the app as a subscriber sees it: no AI models or spending, and the default models. Nothing is charged; your key still pays.",
+        onClick = { set(!on) }) { Switch(checked = on, onCheckedChange = { set(it) }) }
 }
 
 /**

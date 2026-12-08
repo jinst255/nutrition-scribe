@@ -369,6 +369,8 @@ fun EntryDetailScreen(
     }
 
     val usage by remember(entryId) { ServiceLocator.database.aiUsageDao().observeForEntry(entryId) }.collectAsState(initial = emptyList())
+    // A subscriber's AI costs are ours, not theirs, so they aren't shown (11-21). Unknown until read: hidden.
+    val paidPlan by ServiceLocator.subscription.plan.collectAsState()
     val mine by produceState(emptySet<String>(), current.items.map { it.key }) { value = viewModel.mineOf(current) }
     var sheetFor by remember { mutableStateOf<Int?>(null) }
     var editorFor by remember { mutableStateOf<Int?>(null) }
@@ -529,7 +531,7 @@ fun EntryDetailScreen(
                 StatTiles(current.nutrients)
                 AllNutrients(current.nutrients)
 
-                if (usage.sumOf { it.costUsd } > 0) {
+                if (paidPlan?.seesCharges == true && usage.sumOf { it.costUsd } > 0) {
                     Text("AI cost for this entry: ${com.nutritionscribe.app.ui.cost.formatUsd(usage.sumOf { it.costUsd })}",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                 }

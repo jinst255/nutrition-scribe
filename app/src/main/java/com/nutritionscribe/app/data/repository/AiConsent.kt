@@ -52,6 +52,15 @@ object AiConsent {
         )
     }
 
+    /**
+     * For a subscriber (11-21): their requests reach OpenAI through Nutrition Scribe's server
+     * (backend/convex/http.ts), which forwards them and stores none of the content.
+     */
+    const val VIA_SERVER =
+        "With the subscription, these go through Nutrition Scribe's server on the way to OpenAI. " +
+            "The server passes them on and keeps none of them: only a random id for this phone, how many " +
+            "requests it made and what they cost, so the subscription's limits work."
+
     /** The honest caveat, the same for every provider. */
     const val CAVEAT =
         "These are the provider's own promises. Nutrition Scribe can't check that they keep them, " +

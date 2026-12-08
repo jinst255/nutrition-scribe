@@ -19,6 +19,21 @@ val keystoreProperties = Properties().apply {
 }
 val hasSigningConfig = keystoreProperties.containsKey("storeFile")
 
+/**
+ * The subscription's two public settings (11-21), from local.properties (or -P):
+ *   nutritionscribe.aiProxyUrl     the Convex deployment's HTTP actions URL (https://….convex.site)
+ *   nutritionscribe.revenuecatKey  RevenueCat's public Google Play SDK key (goog_…)
+ * Neither is a secret (both ship inside every APK), but they're per-deployment, so they
+ * aren't in git. Without them the subscription simply doesn't show.
+ * nutritionscribe.debugProxyUrl points debug builds at a local test server instead.
+ */
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+fun setting(name: String): String =
+    (localProperties.getProperty(name) ?: providers.gradleProperty(name).orNull ?: "").trim().replace("\"", "")
+
 android {
     namespace = "com.nutritionscribe.app"
     compileSdk = 36
@@ -31,6 +46,20 @@ android {
         versionCode = 12
         versionName = "1.10-test"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "AI_PROXY_URL", "\"${setting("nutritionscribe.aiProxyUrl")}\"")
+        buildConfigField("String", "REVENUECAT_KEY", "\"${setting("nutritionscribe.revenuecatKey")}\"")
+    }
+
+    /**
+     * Two builds of the same app (11-21). github: the sideloaded APK in releases/, which
+     * updates itself from the GitHub releases and sells nothing. play: the Google Play
+     * build, updated by Play, which sells the AI subscription and must not contain the
+     * self-updater (Play policy; PlayBuildTest). Same applicationId and signing key.
+     */
+    flavorDimensions += "store"
+    productFlavors {
+        create("github") { dimension = "store"; isDefault = true }
+        create("play") { dimension = "store" }
     }
 
     signingConfigs {
@@ -45,6 +74,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            setting("nutritionscribe.debugProxyUrl").takeIf { it.isNotBlank() }?.let {
+                buildConfigField("String", "AI_PROXY_URL", "\"$it\"")
+            }
+        }
         release {
             // Phones only: the emulator CPU types doubled the download for nobody.
             ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
@@ -68,6 +102,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     sourceSets {
@@ -124,9 +159,9 @@ dependencies {
     // bundled it was 11 MB per CPU type, and reading a label is the rarer assist.
     // It downloads once on first use; phones without Play Services can still scan
     // barcodes and type a label in.
-    implementation("androidx.camera:camera-camera2:1.3.4")
-    implementation("androidx.camera:camera-lifecycle:1.3.4")
-    implementation("androidx.camera:camera-view:1.3.4")
+    implementation("androidx.camera:camera-camera2:1.4.2")
+    implementation("androidx.camera:camera-lifecycle:1.4.2")
+    implementation("androidx.camera:camera-view:1.4.2")
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
     implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
     implementation("com.google.android.gms:play-services-wearable:18.1.0")
@@ -134,6 +169,10 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.7.3")
+
+    // The AI subscription, Play build only: Google Play Billing 8.3 through RevenueCat.
+    // 10.x because 11.x needs Kotlin 2.2 (this project is on 2.0.21).
+    "playImplementation"("com.revenuecat.purchases:purchases:10.30.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")

@@ -38,6 +38,14 @@ object AiModels {
     fun pick(job: AiJob, kind: AiBackendKind, chosen: String?): String =
         chosen?.takeIf { c -> options(job, kind).any { it.id == c } } ?: default(job, kind)
 
+    /**
+     * The model a job uses on this [plan]: the chosen one on someone's own key, always the
+     * default for a subscriber, who can't choose (an earlier pick is ignored, not deleted, so
+     * it comes back if they go back to their own key).
+     */
+    fun forPlan(plan: com.nutritionscribe.shared.billing.PaidPlan, job: AiJob, kind: AiBackendKind, chosen: String?): String =
+        if (plan.choosesModels) pick(job, kind, chosen) else default(job, kind)
+
     /** "0.010¢ in · 0.050¢ out per 1,000 tokens", or per minute for speech. */
     fun priceLine(id: String, job: AiJob): String {
         if (job == AiJob.SPEECH) return "${cents(PriceBook.audioCost(id, 60.0))} a minute of speech"

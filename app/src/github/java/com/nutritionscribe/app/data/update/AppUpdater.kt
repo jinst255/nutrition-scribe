@@ -25,6 +25,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import com.nutritionscribe.app.data.update.UpdateStatus as Status
 
 /**
  * Updates the phone app from its GitHub releases (owner, 11-20), so a new version no
@@ -43,17 +44,8 @@ import java.security.MessageDigest
  */
 class AppUpdater(private val context: Context, private val events: DebugEvents) {
 
-    sealed class Status {
-        data object Idle : Status()
-        data object Checking : Status()
-        data class UpToDate(val checkedAt: Long) : Status()
-        data class Available(val release: AppUpdates.Release) : Status()
-        data class Downloading(val release: AppUpdates.Release, val bytes: Long) : Status()
-        /** Android needs "Install unknown apps" turned on for this app once. */
-        data class NeedsPermission(val release: AppUpdates.Release) : Status()
-        data class Installing(val release: AppUpdates.Release) : Status()
-        data class Failed(val message: String, val release: AppUpdates.Release?) : Status()
-    }
+    /** This build updates itself (the GitHub build; the Play build leaves updates to Play). */
+    val enabled: Boolean = true
 
     private val prefs = context.getSharedPreferences("app_updates", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

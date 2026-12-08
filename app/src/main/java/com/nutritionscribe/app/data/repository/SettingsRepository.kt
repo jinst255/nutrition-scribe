@@ -86,6 +86,8 @@ class SettingsRepository(
         // strand the settings and the API key of every existing install.
         const val PRODUCTION_STORE = "protein_scribe_settings"
         const val PRODUCTION_SECURE_STORE = "protein_scribe_secure_prefs"
+        /** In the encrypted store, beside the API keys; kept through a reset (see [clearApiKeys]). */
+        private const val SUBSCRIBER_TOKEN = "subscriber_token"
     }
 
     /**
@@ -165,6 +167,7 @@ class SettingsRepository(
         val MODEL_LOOKUP = stringPreferencesKey("model_lookup")
         val MODEL_ASK = stringPreferencesKey("model_ask")
         val MODEL_SPEECH = stringPreferencesKey("model_speech")
+        val PAID_PLAN = stringPreferencesKey("paid_plan")
         // v2 (2026-11-14): Ask can now send summaries of past days and saved foods, so it asks again.
         val ASK_CONSENT = booleanPreferencesKey("ask_consent_v2")
         val HISTORY_COUNTED = stringSetPreferencesKey("history_counted_days")
@@ -206,8 +209,37 @@ class SettingsRepository(
             }
         }
 
+    /**
+     * The key AI calls use. For a subscriber whose calls go through Nutrition Scribe's server,
+     * OpenAI's is the subscriber token ([setSubscriptionKey]), so everything that asks "is there
+     * a key" works unchanged. [storedApiKey] is the one the person typed.
+     */
     fun getApiKey(backend: AiBackendKind): String? =
+        subscriptionKey?.takeIf { backend == AiBackendKind.OPENAI } ?: storedApiKey(backend)
+
+    /** The key the person typed in Settings, whatever the subscription. */
+    fun storedApiKey(backend: AiBackendKind): String? =
         SecureStoreOpener.read { encryptedPrefs?.getString("api_key_${backend.name}", null) }
+
+    @Volatile private var subscriptionKey: String? = null
+
+    /** Set by Subscription while AI calls go through the server; null otherwise. */
+    fun setSubscriptionKey(token: String?) {
+        if (subscriptionKey == token) return
+        subscriptionKey = token
+        keysChanged.value++
+    }
+
+    /**
+     * This phone's subscriber token (its RevenueCat app user id), made the first time it's
+     * needed and kept with the API keys. Null when the encrypted store can't be used.
+     */
+    fun subscriberToken(): String? = SecureStoreOpener.read {
+        val prefs = encryptedPrefs ?: return@read null
+        prefs.getString(SUBSCRIBER_TOKEN, null) ?: com.nutritionscribe.shared.billing.ProxyRoute.newToken().also {
+            prefs.edit().putString(SUBSCRIBER_TOKEN, it).apply()
+        }
+    }
 
     fun setApiKey(backend: AiBackendKind, key: String) {
         encryptedPrefs?.edit()?.putString("api_key_${backend.name}", key)?.apply()
@@ -225,7 +257,10 @@ class SettingsRepository(
      */
     @SuppressLint("ApplySharedPref")
     fun clearApiKeys() {
-        encryptedPrefs?.edit()?.clear()?.commit()
+        // The subscriber token isn't a key the person typed: keeping it keeps their
+        // subscription attached to this phone after a reset.
+        val token = SecureStoreOpener.read { encryptedPrefs?.getString(SUBSCRIBER_TOKEN, null) }
+        encryptedPrefs?.edit()?.clear()?.apply { if (token != null) putString(SUBSCRIBER_TOKEN, token) }?.commit()
     }
 
     /** Forgets every non-secret preference, back to first-launch defaults. */
@@ -683,6 +718,14 @@ class SettingsRepository(
     suspend fun setModel(job: AiJob, model: String?) {
         val k = when (job) { AiJob.LOOKUP -> Keys.MODEL_LOOKUP; AiJob.ASK -> Keys.MODEL_ASK; AiJob.SPEECH -> Keys.MODEL_SPEECH }
         store.edit { if (model == null) it.remove(k) else it[k] = model }
+    }
+
+    /** Own key or subscription (see [com.nutritionscribe.shared.billing.PaidPlan]). Own key until set. */
+    val paidPlan: Flow<com.nutritionscribe.shared.billing.PaidPlan> =
+        store.data.map { com.nutritionscribe.shared.billing.PaidPlan.fromKey(it[Keys.PAID_PLAN]) }
+
+    suspend fun setPaidPlan(plan: com.nutritionscribe.shared.billing.PaidPlan) {
+        store.edit { it[Keys.PAID_PLAN] = plan.key }
     }
 
     /** Half-logged days the person chose to count in History's averages, as epoch days. */

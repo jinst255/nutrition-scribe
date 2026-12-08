@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The GitHub build only: it updates itself from the GitHub releases (AppUpdater). The Play
+     build must never have these; Play forbids self-updating and restricts this permission. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Updates from the GitHub releases (AppUpdater): Android still asks before installing. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <application>
+        <!-- Android's answer to an update install. Only the installer, through our own PendingIntent, reaches it. -->
+        <receiver
+            android:name=".data.update.UpdateResultReceiver"
+            android:exported="false" />
+    </application>
+</manifest>

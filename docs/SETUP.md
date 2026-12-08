@@ -59,7 +59,7 @@ echo "sdk.dir=$ANDROID_HOME" > local.properties
 The debug build and the JVM tests already work at this point, with no private files:
 
 ```bash
-./gradlew -Dorg.gradle.jvmargs=-Xmx2g :shared:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug
+./gradlew -Dorg.gradle.jvmargs=-Xmx2g :shared:testDebugUnitTest :app:testGithubDebugUnitTest :app:testPlayDebugUnitTest :app:assembleGithubDebug
 ```
 
 ## 4. The private archive
@@ -87,9 +87,9 @@ If your home folder differs from the old machine's, `unpack.sh` tells you to fix
 Check that the release build is signed with the real key:
 
 ```bash
-./gradlew -Dorg.gradle.jvmargs=-Xmx2g :app:assembleRelease :wear:assembleRelease
+./gradlew -Dorg.gradle.jvmargs=-Xmx2g :app:assembleGithubRelease :wear:assembleRelease
 "$ANDROID_HOME"/build-tools/36.0.0/apksigner verify --print-certs \
-  app/build/outputs/apk/release/app-release.apk | grep SHA-256
+  app/build/outputs/apk/github/release/app-github-release.apk | grep SHA-256
 # must print 989f0462a197bb10b052e941485743837888b94f95384050e0d5725ccedace2f
 ```
 

@@ -183,7 +183,9 @@ class OpenAiTranscriber(
         }.toByteArray()
 
         val t0 = System.currentTimeMillis()
-        val conn = URL("https://api.openai.com/v1/audio/transcriptions").openConnection() as HttpURLConnection
+        // A subscriber's speech goes to our server instead (AiRoute); someone's own key, to OpenAI.
+        val conn = URL(com.nutritionscribe.app.data.billing.AiRoute.url("https://api.openai.com/v1/audio/transcriptions", "Bearer $apiKey"))
+            .openConnection() as HttpURLConnection
         return try {
             conn.requestMethod = "POST"
             conn.connectTimeout = 10_000

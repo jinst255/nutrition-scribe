@@ -5,9 +5,9 @@ use, and it works out the nutrition.
 
 > "2 eggs and toast" · "half a cup of cottage cheese" · "my usual lunch but two burritos"
 
-Android phone app with a Wear OS watch app. Free and open source: no ads, no account,
-no subscription. Your log stays on your phone, and **nothing you eat leaves it unless
-you turn on AI with your own key** (see [What leaves your phone](#what-leaves-your-phone)).
+Android phone app with a Wear OS watch app. Source available, no ads, no account. Your log
+stays on your phone, and **nothing you eat leaves it unless you turn on AI**, with your own
+key or, in the Google Play version, a subscription (see [What leaves your phone](#what-leaves-your-phone)).
 
 <p align="center">
   <img src="docs/screenshots/logging.gif" width="240" alt="Typing “a banana and a cup of cottage cheese”, checking the foods, and logging them">
@@ -46,7 +46,8 @@ downloads it from GitHub, checks it's signed with the same key, and hands it to 
 install. Android asks once to allow installs from Nutrition Scribe, and on the first update
 asks "Update this app?"; after that, Android 12+ can update it without the extra box. Your log
 stays. Settings › Updates has **Check for updates** and a switch to stop it looking by itself.
-The watch app still installs with `adb`.
+The watch app still installs with `adb`. The Google Play version has none of this: Play
+updates it.
 
 ## What it does
 
@@ -167,16 +168,18 @@ shows what you've spent.
 | When | What is sent | Where |
 |---|---|---|
 | AI lookups on (your key) | The words of the entry | The provider you picked |
+| AI lookups on (subscription, Play version) | The same words, recordings and Ask questions as with a key | Nutrition Scribe's server, which passes them to OpenAI and keeps only a random id, call counts and costs ([`backend/`](./backend/README.md)) |
+| Subscribing (Play version) | The purchase and that random id | Google Play and RevenueCat (payments) |
 | Speech to text set to OpenAI (Settings › Microphone) | The recording of a spoken entry | OpenAI transcription |
 | Ask | Your question and the foods and targets it needs (with Search the web on, OpenAI may search for it) | The provider you picked |
 | An entry's "Fix it" | What you said is wrong, and that entry's foods and numbers | The provider you picked |
 | "Work it out with AI" on something from your watch | The words you said on the watch | The provider you picked |
 | A barcode the packs don't have | The barcode number only | Open Food Facts |
 | Settings › Store foods › Get | Nothing about you: a plain download of that store's pack | GitHub (this repo's `store-packs` release) |
-| Opening the app (Check by itself on), or Check for updates | Nothing about you: a plain read of the release list, then the APK if you tap Update | GitHub (this repo's releases) |
+| Opening the app (Check by itself on), or Check for updates (GitHub version only) | Nothing about you: a plain read of the release list, then the APK if you tap Update | GitHub (this repo's releases) |
 | Using the watch app | Your words and the results, between your watch and your phone only | Your own phone, over Wear OS |
 
-Without a key, only the last four happen. Before an AI provider is used for the first
+Without a key or a subscription, only the last four happen. Before an AI provider is used for the first
 time, the app shows what it sends and what that provider's data policy says. Speech goes
 through Android's own recognizer, on the phone, unless you choose OpenAI.
 
@@ -205,16 +208,23 @@ Gradle multi-module project (`app`, `wear`, `shared`) with the wrapper checked i
 
 - JDK 17 (Temurin 17.0.20.1+1)
 - Gradle 8.11.1, AGP 8.9.2, Kotlin 2.0.21
-- Android SDK Platform 36 (and 34 for the watch), Build-Tools 36
+- Android SDK Platform 36, Build-Tools 36 (the watch targets 35)
 - Phone: Android 8.0 (API 26) and up. Watch: Wear OS 3 (API 30) and up.
 
 Setting up a new machine, including the files deliberately not in this repo (signing
 key, label pack): [`docs/SETUP.md`](./docs/SETUP.md).
 
+The phone app comes in two flavours. `github` is the sideloaded APK in `releases/`: it
+updates itself from this repo's releases and sells nothing. `play` is the Google Play
+build: Play updates it, it sells the AI subscription, and it has no self-updater.
+
 ```
-./gradlew -Dorg.gradle.jvmargs=-Xmx2g :app:assembleDebug :wear:assembleDebug
-./gradlew -Dorg.gradle.jvmargs=-Xmx2g :app:assembleRelease :wear:assembleRelease
+./gradlew -Dorg.gradle.jvmargs=-Xmx2g :app:assembleGithubDebug :wear:assembleDebug
+./gradlew -Dorg.gradle.jvmargs=-Xmx2g :app:assembleGithubRelease :wear:assembleRelease   # the releases/ APKs
+./gradlew -Dorg.gradle.jvmargs=-Xmx2g :app:bundlePlayRelease :wear:bundleRelease         # the Play uploads
 ```
+
+The AI subscription's server is in [`backend/`](./backend/README.md) (Convex).
 
 Release builds are signed when `keystore.properties` exists, and unsigned otherwise.
 Without `app/src/main/assets-pack/` the build still works; it just ships no label pack.
@@ -225,8 +235,9 @@ spec is [`nutrition-scribe-blueprint.md`](./nutrition-scribe-blueprint.md).
 ## Tests
 
 ```
-./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest   # JVM, seconds
-./gradlew :app:connectedDebugAndroidTest                     # emulator; wipes the app's data
+./gradlew :shared:testDebugUnitTest :app:testGithubDebugUnitTest :app:testPlayDebugUnitTest   # JVM, seconds
+./gradlew :app:connectedGithubDebugAndroidTest                     # emulator; wipes the app's data
+(cd backend && npm test)                                           # the subscription server, Node 22
 ```
 
 Every bug fix comes with a test that fails without it. What can't be tested
@@ -300,5 +311,10 @@ so use **Settings › Export** before you uninstall anything.
 
 ## License
 
-MIT, see [`LICENSE`](./LICENSE). Food data: USDA FoodData Central (public domain) and
-Open Food Facts (ODbL).
+[PolyForm Strict 1.0.0](https://polyformproject.org/licenses/strict/1.0.0), with one added
+permission: you may change your own copy for your own noncommercial use, but you may not
+share, publish or sell it, changed or not. The full terms are in [`LICENSE`](./LICENSE).
+Versions published before 2026-11-21 were MIT-licensed and keep that license.
+
+Third-party libraries keep their own licenses. Food data: USDA FoodData Central (public
+domain) and Open Food Facts (ODbL).

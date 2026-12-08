@@ -108,7 +108,7 @@ fun AboutScreen(onOpenGuide: () -> Unit) {
                     "Google APIs Terms of Service. Open Food Facts data: Open Database License 1.0. USDA data: public domain.",
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            LinkRow("Source code", "github.com/jinst255/nutrition-scribe · MIT License", external = true,
+            LinkRow("Source code", "github.com/jinst255/nutrition-scribe · PolyForm Strict License", external = true,
                 onClick = { open("https://github.com/jinst255/nutrition-scribe", "source") })
         }
     }

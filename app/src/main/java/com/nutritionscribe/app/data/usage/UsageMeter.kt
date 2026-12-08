@@ -128,7 +128,8 @@ class UsageMeter(
         OpenAiItemLookup.Transport { url, headers, body ->
             val t0 = System.currentTimeMillis()
             try {
-                val (status, text) = OpenAiItemLookup.HttpTransport.post(url, headers, body)
+                val to = com.nutritionscribe.app.data.billing.AiRoute.url(url, headers["Authorization"])
+                val (status, text) = OpenAiItemLookup.HttpTransport.post(to, headers, body)
                 recordHttp(url, body, status, text, System.currentTimeMillis() - t0, kind)
                 status to text
             } catch (e: java.io.IOException) {
@@ -143,7 +144,8 @@ class UsageMeter(
         com.nutritionscribe.shared.resolve.AskStream.StreamTransport { url, headers, body, onData ->
             val t0 = System.currentTimeMillis()
             try {
-                val (status, text) = com.nutritionscribe.shared.resolve.AskStream.HttpSse.stream(url, headers, body, onData)
+                val to = com.nutritionscribe.app.data.billing.AiRoute.url(url, headers["Authorization"])
+                val (status, text) = com.nutritionscribe.shared.resolve.AskStream.HttpSse.stream(to, headers, body, onData)
                 recordHttp(url, body, status, text, System.currentTimeMillis() - t0, kind)
                 status to text
             } catch (e: java.io.IOException) {

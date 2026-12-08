@@ -24,7 +24,8 @@ android {
         // unrelated apps and the watch app will never auto-install alongside the phone.
         applicationId = "com.nutritionscribe"
         minSdk = 30
-        targetSdk = 34
+        // Play has required API 35+ for Wear OS apps since 2026-08-31 (PlayTargetSdkTest).
+        targetSdk = 35
         versionCode = 11
         versionName = "1.9-test"
     }

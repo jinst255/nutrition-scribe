@@ -93,6 +93,7 @@ private object Routes {
     /** Check it once in recipe mode; back to wherever it was opened from. */
     const val RECIPE = "recipe"
     const val SPENDING = "spending"
+    const val SUBSCRIPTION = "subscription"
     const val IDEAS = "ideas"
     const val FEEDBACK = "feedback?checkin={checkin}&kind={kind}"
     fun feedback(checkIn: Boolean = false, idea: Boolean = false) =
@@ -222,6 +223,7 @@ private fun titleFor(route: String?, args: Bundle?): String = when (route) {
     Routes.SETTINGS -> "Settings"
     Routes.DEBUG_LOG -> "Debug log"
     Routes.SPENDING -> "AI spending"
+    Routes.SUBSCRIPTION -> "AI subscription"
     Routes.IDEAS -> "Ideas"
     Routes.FEEDBACK -> when {
         args?.getInt("checkin") == 1 -> "Your week with the app"
@@ -680,6 +682,7 @@ private fun MainNavScaffold() {
                     onOpenExportImport = { navController.navigate(Routes.EXPORT_IMPORT) },
                     onOpenMyFoods = { navController.navigate(Routes.MY_FOODS) },
                     onOpenSpending = { navController.navigate(Routes.SPENDING) },
+                    onOpenSubscription = { navController.navigate(Routes.SUBSCRIPTION) },
                     onOpenAiModels = { navController.navigate(Routes.AI_MODELS) },
                     onOpenFeedback = { navController.navigate(Routes.feedback()) },
                     onOpenMyLabels = { navController.navigate(Routes.MY_LABELS) },
@@ -697,6 +700,9 @@ private fun MainNavScaffold() {
                 com.nutritionscribe.app.ui.cost.SpendingScreen(
                     onOpenEntry = { id -> navController.navigate(Routes.entryDetail(id)) },
                 )
+            }
+            composable(Routes.SUBSCRIPTION) {
+                com.nutritionscribe.app.ui.billing.SubscriptionScreen(onUseOwnKey = { navController.popBackStack() })
             }
             composable(Routes.DEBUG_LOG) { DebugLogScreen() }
             composable(Routes.AI_MODELS) { com.nutritionscribe.app.ui.settings.AiModelsScreen() }
